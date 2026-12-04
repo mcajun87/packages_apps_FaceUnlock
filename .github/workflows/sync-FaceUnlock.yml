@@ -1,0 +1,55 @@
+name: packages_apps_FaceUnlock
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-packages-apps-faceunlock-cnb
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge the upstream branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: cnb
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Merge upstream/cnb and push
+        env:
+          UPSTREAM: https://github.com/Evolution-X/packages_apps_FaceUnlock.git
+          BRANCH: cnb
+        run: |
+          set -uo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "$UPSTREAM" 2>/dev/null || git remote set-url upstream "$UPSTREAM"
+          if ! git fetch --quiet upstream "+refs/heads/$BRANCH:refs/remotes/upstream/$BRANCH"; then
+            echo "::error::fetch upstream/$BRANCH failed"
+            exit 1
+          fi
+          before=$(git rev-parse HEAD)
+          if ! git merge --no-edit "refs/remotes/upstream/$BRANCH"; then
+            echo "::error::merge conflict, nothing pushed"
+            git status --short | grep -E '^(UU|AA|DU|UD|AU|UA)' || true
+            git merge --abort 2>/dev/null || true
+            exit 1
+          fi
+          after=$(git rev-parse HEAD)
+          if [ "$before" = "$after" ]; then
+            echo "already contains upstream/$BRANCH"
+            exit 0
+          fi
+          if ! git push --quiet origin "HEAD:refs/heads/$BRANCH"; then
+            echo "::error::push failed"
+            exit 1
+          fi
+          echo "pushed $(git rev-parse --short HEAD) to $BRANCH"
